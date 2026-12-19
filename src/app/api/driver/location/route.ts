@@ -22,9 +22,10 @@ const finiteOrNull = (v: unknown, min: number, max: number): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : null;
 
 /**
- * Batch of GPS fixes from the driver app. The app sends them in order and only one
- * request at a time, so anything not newer than the trip's last stored fix is a retry
- * of a batch that already landed and is skipped.
+ * Batch of GPS fixes from the driver app. After a stretch without internet the app sends
+ * its newest fix together with the oldest missed ones, so the live position updates first
+ * and the path fills in behind it: points may arrive out of order. Fixes already stored
+ * (a retried batch) are skipped by their timestamp; the trip's "last position" only moves forward.
  */
 export async function POST(request: Request) {
   const driver = await getDriverFromRequest(request);
@@ -56,8 +57,8 @@ export async function POST(request: Request) {
   const rawOffset = serverNow - sentAt;
   const clockOffset = Math.abs(rawOffset) < 2000 ? 0 : Math.round(rawOffset / 1000) * 1000;
 
-  const minT = Math.max(trip.startedAt.getTime() - PRE_START_TOLERANCE_MS, trip.lastPointAt?.getTime() ?? -Infinity);
-  const points = (body.points as IncomingPoint[])
+  const minT = trip.startedAt.getTime() - PRE_START_TOLERANCE_MS;
+  const candidates = (body.points as IncomingPoint[])
     .slice(0, MAX_POINTS_PER_REQUEST)
     .map((p) => {
       const lat = finiteOrNull(p?.lat, -90, 90);
@@ -78,8 +79,25 @@ export async function POST(request: Request) {
     // Same timestamp twice in one batch → keep the first.
     .filter((p, i, arr) => i === 0 || p.t !== arr[i - 1].t);
 
+  // Drop fixes this trip already has (a batch retried after its reply was lost).
+  let points = candidates;
+  if (candidates.length > 0) {
+    const existing = await prisma.busTripPoint.findMany({
+      where: {
+        tripId: trip.id,
+        recordedAt: { gte: new Date(candidates[0].t), lte: new Date(candidates[candidates.length - 1].t) },
+      },
+      select: { recordedAt: true },
+    });
+    if (existing.length > 0) {
+      const stored = new Set(existing.map((row) => row.recordedAt.getTime()));
+      points = candidates.filter((p) => !stored.has(p.t));
+    }
+  }
+
   if (points.length > 0) {
-    const last = points[points.length - 1];
+    const newest = points[points.length - 1];
+    const advances = !trip.lastPointAt || newest.t > trip.lastPointAt.getTime();
     await prisma.busTripPoint.createMany({
       data: points.map((p) => ({
         tripId: trip.id,
@@ -94,12 +112,16 @@ export async function POST(request: Request) {
     await prisma.busTrip.update({
       where: { id: trip.id },
       data: {
-        lastLat: last.lat,
-        lastLng: last.lng,
-        lastSpeed: last.speed,
-        lastHeading: last.heading,
-        lastAccuracy: last.accuracy,
-        lastPointAt: new Date(last.t),
+        ...(advances
+          ? {
+              lastLat: newest.lat,
+              lastLng: newest.lng,
+              lastSpeed: newest.speed,
+              lastHeading: newest.heading,
+              lastAccuracy: newest.accuracy,
+              lastPointAt: new Date(newest.t),
+            }
+          : {}),
         pointCount: { increment: points.length },
       },
     });

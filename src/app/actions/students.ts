@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import { notifyTrackingChanged } from "@/lib/tracking-events";
 
 function readCommonFields(formData: FormData) {
   const admissionNo = String(formData.get("admissionNo") || "").trim();
@@ -32,7 +33,7 @@ function readCommonFields(formData: FormData) {
   const board = String(formData.get("board") || "").trim();
   const photoUrl = String(formData.get("photoUrl") || "").trim();
   const schoolBus = String(formData.get("schoolBus") || "false") === "true";
-  const assignedDriverId = schoolBus ? String(formData.get("assignedDriverId") || "").trim() || null : null;
+  const assignedBusId = schoolBus ? String(formData.get("assignedBusId") || "").trim() || null : null;
   const rte = String(formData.get("rte") || "false") === "true";
   const admissionDate = formData.get("admissionDate")
     ? new Date(String(formData.get("admissionDate")))
@@ -68,7 +69,9 @@ function readCommonFields(formData: FormData) {
     board,
     photoUrl: photoUrl || null,
     schoolBus,
-    assignedDriverId,
+    assignedBusId,
+    // The bus now decides the route; the old per-driver pick is cleared on every save.
+    assignedDriverId: null,
     rte,
     admissionDate,
     academicYear,
@@ -85,10 +88,13 @@ async function currentVillageBusFee(villageId: string | null): Promise<number> {
   return village?.busFee || 0;
 }
 
-async function validAssignedDriver(id: string | null): Promise<boolean> {
-  if (!id) return true;
-  if (!/^[a-f\d]{24}$/i.test(id)) return false;
-  return Boolean(await prisma.busDriver.findFirst({ where: { id, status: "ACTIVE", busId: { not: null } }, select: { id: true } }));
+/** School Bus = Yes needs a bus from the Buses list; the student app tracks only that bus. */
+async function busError(schoolBus: boolean, busId: string | null): Promise<string | null> {
+  if (!schoolBus) return null;
+  if (!busId) return "Select the student's bus";
+  if (!/^[a-f\d]{24}$/i.test(busId)) return "Selected bus no longer exists";
+  const bus = await prisma.bus.findUnique({ where: { id: busId }, select: { id: true } });
+  return bus ? null : "Selected bus no longer exists";
 }
 
 export async function createStudentAction(
@@ -104,9 +110,8 @@ export async function createStudentAction(
   if (!/^\d{12}$/.test(fields.aadharNumber)) {
     return { error: "Aadhar Card Number is required and must be exactly 12 digits", field: "aadharNumber" };
   }
-  if (!await validAssignedDriver(fields.assignedDriverId)) {
-    return { error: "Choose an active driver with an assigned bus", field: "assignedDriverId" };
-  }
+  const busProblem = await busError(fields.schoolBus, fields.assignedBusId);
+  if (busProblem) return { error: busProblem, field: "assignedBusId" };
 
   const busFeeSnapshot = await currentVillageBusFee(fields.villageId);
 
@@ -139,9 +144,8 @@ export async function updateStudentAction(
   if (!/^\d{12}$/.test(fields.aadharNumber)) {
     return { error: "Aadhar Card Number is required and must be exactly 12 digits", field: "aadharNumber" };
   }
-  if (!await validAssignedDriver(fields.assignedDriverId)) {
-    return { error: "Choose an active driver with an assigned bus", field: "assignedDriverId" };
-  }
+  const busProblem = await busError(fields.schoolBus, fields.assignedBusId);
+  if (busProblem) return { error: busProblem, field: "assignedBusId" };
 
   const busFeeSnapshot = await currentVillageBusFee(fields.villageId);
 
@@ -157,6 +161,8 @@ export async function updateStudentAction(
     throw e;
   }
 
+  // Open student apps re-read which bus they track.
+  notifyTrackingChanged();
   revalidatePath("/students");
   revalidatePath(`/students/${id}`);
   redirect(`/students/${id}`);

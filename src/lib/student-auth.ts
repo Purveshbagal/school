@@ -46,7 +46,7 @@ const STUDENT_INCLUDE = {
 } as const;
 
 export async function findStudentById(id: string) {
-  return prisma.student.findUnique({ where: { id }, include: STUDENT_INCLUDE });
+  return prisma.student.findUnique({ where: { id }, include: STUDENT_INCLUDE, omit: { photoUrl: false } });
 }
 
 export type AppStudent = NonNullable<Awaited<ReturnType<typeof findStudentById>>>;
@@ -57,6 +57,7 @@ export async function findStudentByAadhar(digits: string): Promise<AppStudent | 
     where: { aadharNumber: { in: aadharVariants(digits) }, status: "ACTIVE" },
     orderBy: { admissionDate: "desc" },
     include: STUDENT_INCLUDE,
+    omit: { photoUrl: false },
   });
 }
 

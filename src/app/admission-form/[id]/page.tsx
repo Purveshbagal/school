@@ -15,7 +15,7 @@ export default async function AdmissionFormPage({
   if (!session) redirect("/login");
 
   const { id } = await params;
-  const summary = await getStudentFeeSummary(id);
+  const summary = await getStudentFeeSummary(id, { withPhoto: true });
   if (!summary) notFound();
 
   const { student } = summary;

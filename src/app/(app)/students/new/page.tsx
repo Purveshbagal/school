@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
 import { formatDateInput } from "@/lib/utils";
 import { feeStructureAmount } from "@/lib/rte";
+import { loadBusOptions } from "@/lib/bus-options";
 import { StudentForm } from "../student-form";
 
 export default async function NewStudentPage() {
@@ -26,9 +27,7 @@ export default async function NewStudentPage() {
     orderBy: { name: "asc" },
     include: { talukas: { orderBy: { name: "asc" }, include: { villages: { orderBy: { name: "asc" } } } } },
   });
-  const busDrivers = (await prisma.busDriver.findMany({
-    where: { status: "ACTIVE", busId: { not: null } }, include: { bus: true }, orderBy: { name: "asc" },
-  })).flatMap((d) => d.bus ? [{ id: d.id, name: d.name, vehicleNumber: d.bus.vehicleNumber }] : []);
+  const buses = await loadBusOptions();
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -37,7 +36,7 @@ export default async function NewStudentPage() {
         standards={standards}
         feeStructures={feeStructures}
         districts={districts}
-        busDrivers={busDrivers}
+        buses={buses}
         defaultAcademicYear={settings?.academicYear || "2026-27"}
         today={formatDateInput(new Date())}
       />

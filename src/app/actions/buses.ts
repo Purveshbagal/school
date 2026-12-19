@@ -90,6 +90,8 @@ export async function deleteBusAction(formData: FormData): Promise<never> {
     prisma.busExpense.deleteMany({ where: { busId: id } }),
     // Drivers stay, just without a bus, until they're assigned another one.
     prisma.busDriver.updateMany({ where: { busId: id }, data: { busId: null } }),
+    // Students on this bus go back to "no bus selected" until their form is edited.
+    prisma.student.updateMany({ where: { assignedBusId: id }, data: { assignedBusId: null } }),
     prisma.bus.delete({ where: { id } }),
   ]);
 

@@ -19,6 +19,7 @@ type FeeStructureLookup = {
   rteAmount: number;
 };
 type LocationVillage = { id: string; name: string; busFee: number };
+export type BusOption = { id: string; vehicleNumber: string; driverNames: string[] };
 type LocationTaluka = { id: string; name: string; villages: LocationVillage[] };
 type LocationDistrict = { id: string; name: string; talukas: LocationTaluka[] };
 
@@ -47,7 +48,7 @@ type StudentValues = {
   board?: string | null;
   photoUrl?: string | null;
   schoolBus?: boolean;
-  assignedDriverId?: string | null;
+  assignedBusId?: string | null;
   rte?: boolean;
   standardId?: string;
   academicYear?: string;
@@ -73,7 +74,7 @@ export function StudentForm({
   standards,
   feeStructures,
   districts,
-  busDrivers,
+  buses,
   defaultAcademicYear,
   today,
   student,
@@ -81,7 +82,8 @@ export function StudentForm({
   standards: Standard[];
   feeStructures: FeeStructureLookup[];
   districts: LocationDistrict[];
-  busDrivers: { id: string; name: string; vehicleNumber: string }[];
+  /** Every bus added under Buses, with the drivers assigned to it in Live Tracking. */
+  buses: BusOption[];
   defaultAcademicYear: string;
   today: string;
   student?: StudentValues;
@@ -141,6 +143,10 @@ export function StudentForm({
   const [talukaName, setTalukaName] = useState(student?.taluka || "");
   const [villageName, setVillageName] = useState(student?.village || "");
   const [schoolBus, setSchoolBus] = useState(student?.schoolBus ? "true" : "false");
+  // Kept in state so switching School Bus No → Yes again doesn't lose the pick.
+  const [assignedBusId, setAssignedBusId] = useState(
+    student?.assignedBusId && buses.some((b) => b.id === student.assignedBusId) ? student.assignedBusId : ""
+  );
   const [rte, setRte] = useState(student?.rte ? "true" : "false");
 
   // RTE waives tuition, so toggling it (including on an existing student's edit)
@@ -498,14 +504,28 @@ export function StudentForm({
             </div>
             {schoolBus === "true" && (
               <div className="space-y-1.5">
-                <Label htmlFor="assignedDriverId">Student&apos;s bus driver</Label>
-                <NativeSelect id="assignedDriverId" name="assignedDriverId" defaultValue={student?.assignedDriverId || ""}>
-                  <option value="">Use village route</option>
-                  {busDrivers.map((driver) => (
-                    <option key={driver.id} value={driver.id}>{driver.vehicleNumber} — {driver.name}</option>
+                <Label htmlFor="assignedBusId">Select Bus *</Label>
+                <NativeSelect
+                  id="assignedBusId"
+                  name="assignedBusId"
+                  required
+                  value={assignedBusId}
+                  onChange={(e) => setAssignedBusId(e.target.value)}
+                  aria-invalid={state?.field === "assignedBusId" || undefined}
+                >
+                  <option value="">Select bus</option>
+                  {buses.map((bus) => (
+                    <option key={bus.id} value={bus.id}>
+                      {bus.vehicleNumber}
+                      {bus.driverNames.length ? ` — ${bus.driverNames.join(", ")}` : " — no driver assigned"}
+                    </option>
                   ))}
                 </NativeSelect>
-                <p className="text-xs text-muted-foreground">Choose a driver when multiple buses cover the same village.</p>
+                <p className="text-xs text-muted-foreground">
+                  {buses.length
+                    ? "The student app shows live tracking of this bus only."
+                    : "No buses added yet. Add one under Buses first."}
+                </p>
               </div>
             )}
             {isEdit && (

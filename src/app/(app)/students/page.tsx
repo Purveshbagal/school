@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DeleteButton } from "@/components/delete-button";
 import { formatCurrency } from "@/lib/utils";
-import { getStudentFeeSummary } from "@/lib/fees";
+import { getBalancesForStudents } from "@/lib/fees";
 import { deleteStudentAction } from "@/app/actions/students";
 import { StudentsFilters } from "./students-filters";
 import { StudentsBoardTabs } from "./students-board-tabs";
@@ -74,9 +74,11 @@ export default async function StudentsPage({
     { label: "RTE Students", value: RTE, count: rteCount },
   ];
 
-  const summaries = await Promise.all(
-    students.map((s) => getStudentFeeSummary(s.id))
-  );
+  const balances = await getBalancesForStudents(students);
+  const summaries = students.map((s) => {
+    const balance = balances.get(s.id) ?? 0;
+    return { due: Math.max(0, balance), advance: Math.max(0, -balance) };
+  });
 
   return (
     <div>

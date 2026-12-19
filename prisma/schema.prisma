@@ -28,6 +28,7 @@ model Standard {
   subjects      Subject[]
   hallTickets   HallTicket[]
   examSchedules ExamSchedule[]
+  schoolTimetables SchoolTimetable[]
   createdAt     DateTime       @default(now())
 }
 
@@ -93,6 +94,11 @@ model Student {
   pickupLng            Float?
   pickupAddress        String?
   pickupUpdatedAt      DateTime?
+  /// The bus picked on the admission form (School Bus = Yes). The student app tracks only
+  /// this bus: whichever driver is assigned to it in Live Tracking → Drivers.
+  assignedBusId        String?               @db.ObjectId
+  /// Legacy: a driver picked on older admission forms. Read only as a fallback (that
+  /// driver's bus) until the student is saved again, which moves it to assignedBusId.
   assignedDriverId     String?               @db.ObjectId
   /// Bus fee locked in from the student's village at the last save (create/edit/promotion).
   /// Later changes to the village's bus fee don't retroactively affect already-saved students.
@@ -123,6 +129,11 @@ model Student {
   // Public result-lookup page filters by this on every request — without an index,
   // MongoDB does a full collection scan per lookup, which doesn't scale under load.
   @@index([aadharNumber])
+  @@index([standardId])
+  @@index([status])
+  @@index([villageId])
+  @@index([assignedDriverId])
+  @@index([assignedBusId])
 }
 
 model StudentAttendance {
@@ -158,6 +169,8 @@ model FeeComponent {
   feeStructure   FeeStructure @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
   name           String
   amount         Float
+
+  @@index([feeStructureId])
 }
 
 model FeePayment {
@@ -171,6 +184,10 @@ model FeePayment {
   remarks      String?
   academicYear String
   createdAt    DateTime @default(now())
+
+  @@index([studentId])
+  @@index([createdAt])
+  @@index([paymentDate])
 }
 
 model Teacher {
@@ -209,6 +226,8 @@ model TeacherAdvance {
   date      DateTime @default(now())
   note      String?
   createdAt DateTime @default(now())
+
+  @@index([teacherId])
 }
 
 model SalarySlip {
@@ -238,6 +257,8 @@ model SalarySlip {
   balance          Float
   remarks          String?
   createdAt        DateTime @default(now())
+
+  @@index([teacherId])
 }
 
 model Bus {
@@ -274,6 +295,8 @@ model BusDriver {
   tokenVersion Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([busId])
 }
 
 /// One "Drive" session in the driver app, from tapping Start to Stop. Driver and bus are
@@ -336,6 +359,8 @@ model BusExpense {
   liters    Float?
   remarks   String?
   createdAt DateTime @default(now())
+
+  @@index([busId])
 }
 
 model LeavingCertificate {
@@ -369,6 +394,8 @@ model LeavingCertificate {
   remarks            String?
   issueDate          DateTime  @default(now())
   createdAt          DateTime  @default(now())
+
+  @@index([studentId])
 }
 
 model BonafideCertificate {
@@ -391,6 +418,8 @@ model BonafideCertificate {
   district       String?
   issueDate      DateTime  @default(now())
   createdAt      DateTime  @default(now())
+
+  @@index([studentId])
 }
 
 model StationaryItem {
@@ -412,6 +441,9 @@ model StationarySale {
   paymentMode String                  @default("CASH")
   saleDate    DateTime                @default(now())
   createdAt   DateTime                @default(now())
+
+  @@index([studentId])
+  @@index([saleDate])
 }
 
 /// Ledger of amounts received against a stationary sale — supports partial/pending payments. Isolated from the fee-payment module by design.
@@ -425,6 +457,8 @@ model StationarySalePayment {
   mode        String         @default("CASH")
   remarks     String?
   createdAt   DateTime       @default(now())
+
+  @@index([saleId])
 }
 
 model StationarySaleItem {
@@ -436,6 +470,9 @@ model StationarySaleItem {
   price    Float
   quantity Float          @default(1)
   amount   Float
+
+  @@index([saleId])
+  @@index([itemId])
 }
 
 model StaffAccess {
@@ -511,6 +548,7 @@ model SalaryStructure {
   deletedAt       DateTime?
 
   @@map("salary_structures")
+  @@index([teacherId])
 }
 
 /// Append-only history of salary changes. Past payrolls are unaffected by later revisions.
@@ -529,6 +567,7 @@ model SalaryRevision {
   deletedAt     DateTime?
 
   @@map("salary_revisions")
+  @@index([teacherId])
 }
 
 /// Money given to a teacher ahead of salary. Never counted as salary paid — applied
@@ -550,6 +589,8 @@ model AdvancePayment {
   deletedAt      DateTime?
 
   @@map("advance_payments")
+  @@index([teacherId])
+  @@index([date])
 }
 
 /// One scheduled month of an AdvancePayment's EMI repayment. `generatePayrollAction`
@@ -576,6 +617,8 @@ model AdvanceInstallment {
 
   @@index([teacherId, month, year])
   @@map("advance_installments")
+  @@index([advancePaymentId])
+  @@index([payrollId])
 }
 
 /// One row per teacher per month — manually entered totals until a daily attendance
@@ -648,6 +691,7 @@ model Payroll {
 
   @@unique([teacherId, month, year])
   @@map("payrolls")
+  @@index([salaryStructureId])
 }
 
 model Bonus {
@@ -664,6 +708,7 @@ model Bonus {
   deletedAt DateTime?
 
   @@map("bonuses")
+  @@index([payrollId])
 }
 
 model SalaryDeduction {
@@ -680,6 +725,7 @@ model SalaryDeduction {
   deletedAt DateTime?
 
   @@map("salary_deductions")
+  @@index([payrollId])
 }
 
 /// One row per settlement transaction against a Payroll — enables clean partial payments.
@@ -701,6 +747,9 @@ model SalaryPayment {
   deletedAt   DateTime?
 
   @@map("salary_payments")
+  @@index([payrollId])
+  @@index([teacherId])
+  @@index([paymentDate])
 }
 
 /// Append-only timeline — one row per payroll-affecting event. The "Teacher Ledger".
@@ -717,6 +766,7 @@ model SalaryLedger {
   createdBy   String?
 
   @@map("salary_ledgers")
+  @@index([teacherId])
 }
 
 /// Single global document (id: "main"), same pattern as SchoolSettings.
@@ -785,6 +835,8 @@ model Exam {
   hallTickets      HallTicket[]
   schedules        ExamSchedule[]
   createdAt        DateTime       @default(now())
+
+  @@index([examDate])
 }
 
 /// One paper in a standard's exam timetable (Set Exam → Exam Timetable). The student app
@@ -806,6 +858,33 @@ model ExamSchedule {
 
   @@index([standardId, date])
   @@index([examId])
+}
+
+/// A standard's weekly class timetable (Monday–Saturday), repeating every week.
+/// Every "Set Timetable" save adds a new row: the newest row per standard is the
+/// one in use, older rows are the history shown under it.
+model SchoolTimetable {
+  id         String          @id @default(auto()) @map("_id") @db.ObjectId
+  standardId String          @db.ObjectId
+  standard   Standard        @relation(fields: [standardId], references: [id])
+  slots      TimetableSlot[]
+  createdBy  String?
+  createdAt  DateTime        @default(now())
+
+  @@index([standardId, createdAt])
+}
+
+/// One period or break of a timetable day. Times are "HH:mm" (IST).
+type TimetableSlot {
+  /// 1 = Monday … 6 = Saturday
+  day       Int
+  /// "PERIOD" or "BREAK"
+  kind      String
+  subject   String?
+  startTime String
+  endTime   String
+  /// Minutes
+  duration  Int
 }
 
 /// One generated hall ticket per student per exam. The exam's name and dates are read
@@ -850,6 +929,7 @@ model Marks {
   // Speeds up the class-rank calculation on the public result page, which filters by
   // examId across many students at once.
   @@index([examId])
+  @@index([subjectId])
 }
 
 model Notification {
@@ -864,6 +944,7 @@ model Notification {
   createdBy String?
 
   @@map("notifications")
+  @@index([createdAt])
 }
 
 /// Notice Board post shown in the student app. An empty `standardIds` means every student.

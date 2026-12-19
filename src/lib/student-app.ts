@@ -10,6 +10,8 @@ import { sameAcademicYear } from "@/lib/academic-year";
 import { computeStudentExamResult } from "@/lib/results";
 import { studentAttendanceDayBounds } from "@/lib/student-attendance";
 import { SCHOOL_PHONE_NUMBER } from "@/lib/school-contact";
+import { studentBusId } from "@/lib/bus-options";
+import { TIMETABLE_DAYS, istWeekday } from "@/lib/school-timetable";
 
 // Data behind the Flutter student app's screens (see src/app/api/student/*).
 
@@ -128,7 +130,7 @@ export type StudentBus = {
 };
 
 export type StudentBusFeed = TrackingFeed & {
-  /** Buses (drivers) whose route covers the student's village — live or not. */
+  /** The student's bus (its active drivers) — live or not. */
   buses: StudentBus[];
   /** Area / village of each live trip's latest position, by trip id. */
   places: Record<string, BusPlace | null>;
@@ -137,20 +139,35 @@ export type StudentBusFeed = TrackingFeed & {
 };
 
 /**
- * The live feed limited to the student's own bus: drivers assigned (Live Tracking →
- * Assign Driver → villages) to the student's admission village.
+ * Drivers whose trips the student may see. A student with a bus picked on the admission
+ * form sees only that bus — whichever active driver is assigned to it in Live Tracking —
+ * no matter how many buses cover their village. Students saved before a bus could be
+ * picked fall back to the buses covering their admission village.
  */
-export async function studentBusFeed(student: AppStudent, since: number | null): Promise<StudentBusFeed> {
+async function studentDrivers(student: AppStudent) {
+  const busId = await studentBusId(student);
+  if (busId) {
+    const drivers = await prisma.busDriver.findMany({
+      where: { status: "ACTIVE", busId },
+      include: { bus: { select: { vehicleNumber: true } } },
+      orderBy: { name: "asc" },
+    });
+    return { drivers, village: await studentVillage(student), assignedBus: true };
+  }
   const village = await studentVillage(student);
-  const drivers = student.assignedDriverId || village.id
+  const drivers = village.id
     ? await prisma.busDriver.findMany({
-        where: { status: "ACTIVE", ...(student.assignedDriverId
-          ? { id: student.assignedDriverId }
-          : { villageIds: { has: village.id! } }) },
+        where: { status: "ACTIVE", villageIds: { has: village.id } },
         include: { bus: { select: { vehicleNumber: true } } },
         orderBy: { name: "asc" },
       })
     : [];
+  return { drivers, village, assignedBus: false };
+}
+
+/** The live feed limited to the student's own bus (see studentDrivers). */
+export async function studentBusFeed(student: AppStudent, since: number | null): Promise<StudentBusFeed> {
+  const { drivers, village, assignedBus } = await studentDrivers(student);
 
   const feed = await getTrackingFeed(
     since,
@@ -179,20 +196,13 @@ export async function studentBusFeed(student: AppStudent, since: number | null):
     })),
     places,
     village: village.name,
-    assignedBus: Boolean(student.assignedDriverId),
+    assignedBus,
   };
 }
 
 /** Driver ids a student may see — used to check a trip before estimating its arrival. */
 export async function studentDriverIds(student: AppStudent): Promise<string[]> {
-  const village = await studentVillage(student);
-  if (!student.assignedDriverId && !village.id) return [];
-  const drivers = await prisma.busDriver.findMany({
-    where: { status: "ACTIVE", ...(student.assignedDriverId
-      ? { id: student.assignedDriverId }
-      : { villageIds: { has: village.id! } }) },
-    select: { id: true },
-  });
+  const { drivers } = await studentDrivers(student);
   return drivers.map((d) => d.id);
 }
 
@@ -231,6 +241,38 @@ export async function studentExams(student: AppStudent) {
     today,
     upcoming: exams.filter((e) => e.to >= today),
     recent: exams.filter((e) => e.to < today).reverse(),
+  };
+}
+
+/**
+ * The standard's weekly class timetable (newest one the school set). `today` is the
+ * IST weekday (1 = Monday … 7 = Sunday) so the app shows the right day without trusting the phone clock.
+ */
+export async function studentTimetable(student: AppStudent) {
+  const timetable = await prisma.schoolTimetable.findFirst({
+    where: { standardId: student.standardId },
+    orderBy: { createdAt: "desc" },
+  });
+  const now = Date.now();
+  return {
+    today: dayKey(now),
+    weekday: istWeekday(now),
+    standard: student.standard.name,
+    updatedAt: timetable ? timetable.createdAt.getTime() : null,
+    days: TIMETABLE_DAYS.map((d) => ({
+      day: d.day,
+      name: d.name,
+      slots: (timetable?.slots ?? [])
+        .filter((s) => s.day === d.day)
+        .sort((a, b) => a.startTime.localeCompare(b.startTime))
+        .map((s) => ({
+          kind: s.kind,
+          subject: s.subject,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          duration: s.duration,
+        })),
+    })),
   };
 }
 

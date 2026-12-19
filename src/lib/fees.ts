@@ -2,9 +2,10 @@ import { prisma } from "@/lib/db";
 import { feeStructureAmount } from "@/lib/rte";
 import { academicYearKey, sameAcademicYear } from "@/lib/academic-year";
 
-export async function getStudentFeeSummary(studentId: string) {
+export async function getStudentFeeSummary(studentId: string, opts: { withPhoto?: boolean } = {}) {
   const student = await prisma.student.findUnique({
     where: { id: studentId },
+    omit: { photoUrl: !opts.withPhoto },
     include: {
       standard: true,
       payments: { orderBy: { paymentDate: "desc" } },
@@ -91,6 +92,62 @@ async function computePendingByStudent() {
   });
 
   return pendingByStudent;
+}
+
+type DueInput = {
+  id: string;
+  standardId: string;
+  academicYear: string;
+  customFee: number | null;
+  rte: boolean;
+  discount: number | null;
+  schoolBus: boolean;
+  busFeeSnapshot: number | null;
+  openingBalance: number | null;
+};
+
+/** Balance per student (same maths as getStudentFeeSummary's `balance`: positive = due,
+ * negative = advance), computed with two queries for the whole list instead of a full fee
+ * summary per student. */
+export async function getBalancesForStudents(students: DueInput[]): Promise<Map<string, number>> {
+  const dues = new Map<string, number>();
+  if (students.length === 0) return dues;
+
+  const [payments, feeStructures] = await Promise.all([
+    prisma.feePayment.findMany({
+      where: { studentId: { in: students.map((s) => s.id) } },
+      select: { studentId: true, amount: true, academicYear: true },
+    }),
+    prisma.feeStructure.findMany({
+      where: { standardId: { in: [...new Set(students.map((s) => s.standardId))] } },
+      include: { components: true },
+    }),
+  ]);
+
+  const paymentsByStudent = new Map<string, typeof payments>();
+  for (const p of payments) {
+    const list = paymentsByStudent.get(p.studentId);
+    if (list) list.push(p);
+    else paymentsByStudent.set(p.studentId, [p]);
+  }
+
+  for (const student of students) {
+    const feeStructure =
+      feeStructures.find(
+        (item) =>
+          item.standardId === student.standardId &&
+          sameAcademicYear(item.academicYear, student.academicYear)
+      ) ?? null;
+    const baseFee = student.customFee ?? feeStructureAmount(feeStructure, student.rte);
+    const standardFee = Math.max(0, baseFee - (student.discount || 0));
+    const busFee = student.schoolBus ? student.busFeeSnapshot || 0 : 0;
+    const totalFee = standardFee + busFee + (student.openingBalance || 0);
+    const totalPaid = (paymentsByStudent.get(student.id) ?? [])
+      .filter((p) => sameAcademicYear(p.academicYear, student.academicYear))
+      .reduce((sum, p) => sum + p.amount, 0);
+    dues.set(student.id, totalFee - totalPaid);
+  }
+  return dues;
 }
 
 export async function getPendingFeesReport() {

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
 import { formatDateInput } from "@/lib/utils";
 import { feeStructureAmount } from "@/lib/rte";
+import { loadBusOptions, studentBusId } from "@/lib/bus-options";
 import { StudentForm } from "../../student-form";
 
 export default async function EditStudentPage({
@@ -11,7 +12,7 @@ export default async function EditStudentPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const student = await prisma.student.findUnique({ where: { id } });
+  const student = await prisma.student.findUnique({ where: { id }, omit: { photoUrl: false } });
   if (!student) notFound();
 
   const standards = await prisma.standard.findMany({ orderBy: { order: "asc" } });
@@ -34,9 +35,8 @@ export default async function EditStudentPage({
     orderBy: { name: "asc" },
     include: { talukas: { orderBy: { name: "asc" }, include: { villages: { orderBy: { name: "asc" } } } } },
   });
-  const busDrivers = (await prisma.busDriver.findMany({
-    where: { status: "ACTIVE", busId: { not: null } }, include: { bus: true }, orderBy: { name: "asc" },
-  })).flatMap((d) => d.bus ? [{ id: d.id, name: d.name, vehicleNumber: d.bus.vehicleNumber }] : []);
+  const buses = await loadBusOptions();
+  const assignedBusId = await studentBusId(student);
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -45,10 +45,10 @@ export default async function EditStudentPage({
         standards={standards}
         feeStructures={feeStructures}
         districts={districts}
-        busDrivers={busDrivers}
+        buses={buses}
         defaultAcademicYear={student.academicYear}
         today={formatDateInput(new Date())}
-        student={student}
+        student={{ ...student, assignedBusId }}
       />
     </div>
   );

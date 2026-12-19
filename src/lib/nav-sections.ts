@@ -28,6 +28,7 @@ import {
   Navigation,
   Megaphone,
   CalendarDays,
+  CalendarRange,
   type LucideIcon,
 } from "lucide-react";
 
@@ -50,6 +51,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/bonafide-certificates", label: "Bonafide Certificate", icon: FileCheck, tone: "text-blue-300" },
       { href: "/hall-tickets", label: "Hall Tickets", icon: Ticket, tone: "text-blue-300" },
       { href: "/notices", label: "Notice Board", icon: Megaphone, tone: "text-blue-300" },
+      { href: "/school-timetable", label: "School Timetable", icon: CalendarRange, tone: "text-blue-300" },
     ],
   },
   {

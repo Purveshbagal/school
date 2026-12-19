@@ -52,6 +52,7 @@ export async function deleteStandardAction(formData: FormData): Promise<{ error?
     prisma.feeStructure.deleteMany({ where: { standardId: id } }),
     prisma.subject.deleteMany({ where: { standardId: id } }),
     prisma.examSchedule.deleteMany({ where: { standardId: id } }),
+    prisma.schoolTimetable.deleteMany({ where: { standardId: id } }),
     prisma.standard.delete({ where: { id } }),
   ]);
 

@@ -75,7 +75,7 @@ export async function getHallTicketsForDownloadAction(
   const [tickets, settings] = await Promise.all([
     prisma.hallTicket.findMany({
       where: { standardId, examId },
-      include: { exam: true, student: true, standard: true },
+      include: { exam: true, student: { omit: { photoUrl: false } }, standard: true },
     }),
     prisma.schoolSettings.findUnique({ where: { id: "main" } }),
   ]);

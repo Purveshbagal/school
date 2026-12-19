@@ -20,7 +20,7 @@ export default async function HallTicketViewPage({
   const [ticket, settings] = await Promise.all([
     prisma.hallTicket.findUnique({
       where: { id },
-      include: { exam: true, student: true, standard: true },
+      include: { exam: true, student: { omit: { photoUrl: false } }, standard: true },
     }),
     prisma.schoolSettings.findUnique({ where: { id: "main" } }),
   ]);
